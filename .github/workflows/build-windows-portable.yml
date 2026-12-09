@@ -1,0 +1,118 @@
+name: Build Dune HD portable kit (Windows x64)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile dune-hd and bundle Real-ESRGAN
+    runs-on: windows-2025
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout this builder repository
+        uses: actions/checkout@v6
+        with:
+          path: builder
+
+      - name: Checkout upstream Dune Hybrid
+        uses: actions/checkout@v6
+        with:
+          repository: SPD13/dune-hybrid
+          ref: main
+          path: dune-hybrid
+
+      - name: Install Rust stable on the GitHub runner
+        uses: dtolnay/rust-toolchain@stable
+
+      # Upstream hdpack currently starts external upscalers through `sh -c`.
+      # Replace that one call only for Windows builds, so the resulting EXE
+      # invokes the same plain command line through the Windows command shell.
+      - name: Apply Windows shell compatibility patch
+        shell: pwsh
+        run: |
+          $sourceFile = Join-Path $env:GITHUB_WORKSPACE 'dune-hybrid\crates\hdpack\src\art.rs'
+          $source = [System.IO.File]::ReadAllText($sourceFile)
+          $old = '    let status = Command::new("sh").arg("-c").arg(&cmd).status()?;'
+          $new = @'
+          #[cfg(windows)]
+          let status = Command::new("cmd.exe").arg("/C").arg(&cmd).status()?;
+          #[cfg(not(windows))]
+          let status = Command::new("sh").arg("-c").arg(&cmd).status()?;
+          '@
+          if (-not $source.Contains($old)) {
+            throw 'The upstream hdpack source no longer matches the expected line. Review the Windows compatibility patch before continuing.'
+          }
+          [System.IO.File]::WriteAllText($sourceFile, $source.Replace($old, $new))
+
+      - name: Compile dune-hd.exe
+        shell: pwsh
+        run: |
+          $manifest = Join-Path $env:GITHUB_WORKSPACE 'dune-hybrid\Cargo.toml'
+          cargo build --release --manifest-path $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'dune-hybrid\target\release\dune-hd.exe'
+          if (-not (Test-Path $exe)) { throw "Expected executable not found: $exe" }
+
+      - name: Download official portable Real-ESRGAN (Windows NCNN/Vulkan)
+        shell: pwsh
+        run: |
+          $downloadUrl = 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip'
+          $archive = Join-Path $env:RUNNER_TEMP 'realesrgan-windows.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'realesrgan-extracted'
+          Invoke-WebRequest -Uri $downloadUrl -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $realExe = Get-ChildItem -Path $extract -Filter 'realesrgan-ncnn-vulkan.exe' -Recurse | Select-Object -First 1
+          if ($null -eq $realExe) { throw 'Real-ESRGAN executable was not found in the official archive.' }
+          "REAL_ESRGAN_SOURCE_DIR=$($realExe.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Assemble portable folder
+        shell: pwsh
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          $package = Join-Path $workspace 'Dune-HD-Portable'
+          $bin = Join-Path $package 'bin'
+          $esrgan = Join-Path $package 'RealESRGAN'
+          $licenses = Join-Path $package 'licenses'
+          New-Item -ItemType Directory -Force -Path $bin, $esrgan, $licenses | Out-Null
+
+          Copy-Item (Join-Path $workspace 'dune-hybrid\target\release\dune-hd.exe') $bin
+          $runner = Join-Path $workspace 'dune-hybrid\target\release\dune-run.exe'
+          if (Test-Path $runner) { Copy-Item $runner $bin }
+
+          Copy-Item (Join-Path $env:REAL_ESRGAN_SOURCE_DIR '*') $esrgan -Recurse -Force
+          if (-not (Test-Path (Join-Path $esrgan 'realesrgan-ncnn-vulkan.exe'))) {
+            throw 'Portable package is missing realesrgan-ncnn-vulkan.exe.'
+          }
+          if (-not (Test-Path (Join-Path $esrgan 'models'))) {
+            throw 'Portable package is missing the Real-ESRGAN models directory.'
+          }
+
+          Copy-Item (Join-Path $workspace 'builder\portable\Generate-HD-Pack.ps1') $package
+          Copy-Item (Join-Path $workspace 'builder\portable\Generate-HD-Pack.cmd') $package
+          Copy-Item (Join-Path $workspace 'builder\portable\LISEZ-MOI.txt') $package
+          Copy-Item (Join-Path $workspace 'dune-hybrid\LICENSE') (Join-Path $licenses 'Dune-Hybrid-LICENSE.txt')
+          Copy-Item (Join-Path $workspace 'dune-hybrid\NOTICE') (Join-Path $licenses 'Dune-Hybrid-NOTICE.txt')
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE' -OutFile (Join-Path $licenses 'Real-ESRGAN-LICENSE.txt')
+
+          $commit = git -C (Join-Path $workspace 'dune-hybrid') rev-parse --short HEAD
+          @"
+          Dune Hybrid source: SPD13/dune-hybrid
+          Dune Hybrid commit: $commit
+          Real-ESRGAN: xinntao/Real-ESRGAN v0.2.5.0 (Windows NCNN/Vulkan portable)
+          Model used by the generator: realesr-animevideov3-x4
+          Build target: Windows x64
+          Windows compatibility: hdpack external command launcher uses cmd.exe instead of sh.exe.
+          "@ | Set-Content -Encoding UTF8 (Join-Path $package 'VERSIONS.txt')
+
+
+      - name: Upload the finished portable kit
+        uses: actions/upload-artifact@v7
+        with:
+          name: Dune-HD-Portable-Windows
+          path: Dune-HD-Portable/
+          if-no-files-found: error
+          retention-days: 30
