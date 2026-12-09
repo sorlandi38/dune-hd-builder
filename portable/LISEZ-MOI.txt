@@ -1,0 +1,46 @@
+DUNE HD - KIT PORTABLE WINDOWS
+==============================
+
+Ce dossier est genere par GitHub Actions. Il contient :
+- bin\dune-hd.exe : generateur de pack HD compile pour Windows x64 ;
+- RealESRGAN\ : executable NCNN/Vulkan et modeles Real-ESRGAN ;
+- Generate-HD-Pack.cmd : lanceur Windows ;
+- Generate-HD-Pack.ps1 : script de generation ;
+- licenses\ : licences et notices des composants.
+
+UTILISATION
+-----------
+1. Monte ton ISO de Dune dans Windows (clic droit sur l'ISO > Monter).
+2. Decompresse le kit, de preference dans un dossier simple, par exemple
+   C:\Dune-HD-Portable.
+3. Double-clique sur Generate-HD-Pack.cmd.
+4. Dans la fenetre de selection, choisis DUNE.DAT sur le CD monte.
+5. Le pack sera cree dans output\dune-hd-pack.zip.
+6. Le rapport et les apercus seront dans work\report.html et work\preview\.
+7. Dans Dune Hybrid, importe le ZIP via HD art pack puis active
+   Options > Graphics > HD sprites and text.
+
+Le kit ne contient PAS le jeu. DUNE.DAT est lu directement depuis ton ISO
+monte et n'est jamais envoye a GitHub par ce script.
+
+PORTABILITE
+-----------
+Pas besoin d'installer Rust, Cargo, Python, PyTorch, CUDA ou Git Bash sur ton PC.
+Le generateur Windows est compile par GitHub Actions. Une adaptation minimale
+permet au backend externe d'utiliser cmd.exe sous Windows. Real-ESRGAN NCNN/
+Vulkan est fourni sous forme portable avec ses modeles.
+
+Real-ESRGAN NCNN/Vulkan a besoin d un peripherique graphique expose par un
+pilote Vulkan compatible. Mets a jour les pilotes graphiques avant le traitement ;
+sans support Vulkan fonctionnel, le moteur ESRGAN peut ne pas demarrer.
+Aucun CUDA, Python ou PyTorch n est necessaire.
+
+Le pack HD est derive des graphismes proteges du jeu. Le README de Dune Hybrid
+precise qu'il est destine a un usage personnel avec ta propre copie et ne doit
+pas etre redistribue.
+
+PROJETS ET LICENCES
+-------------------
+Dune Hybrid : https://github.com/SPD13/dune-hybrid (Apache-2.0)
+Real-ESRGAN : https://github.com/xinntao/Real-ESRGAN (BSD-3-Clause)
+Voir le dossier licenses\ pour les fichiers de licence inclus.
